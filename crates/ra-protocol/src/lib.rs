@@ -1,3 +1,6 @@
+mod link_layer_types;
+
+
 use std::net::Ipv6Addr;
 use std::time::Duration;
 use std::num::NonZeroU32;
@@ -5,49 +8,97 @@ use ipnet::Ipv6Net;
 use std::num::{NonZeroU16};
 
 
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub struct FiniteSecondsNonZeroU32(u32);
+pub struct ValueOutOfRange;
 
-impl FiniteSecondsNonZeroU32 {
-    pub const MIN: Self = Self(1);
-    pub const MAX: Self = Self(u32::MAX - 1);
-
-    /// Creates a finite seconds lifetime.
-    ///
-    /// Returns `None` if the value is reserved for infinity.
-    pub const fn new(seconds: u32) -> Option<Self> {
-        if seconds == u32::MAX {
-            None
-        } else {
-            Some(Self(seconds))
+macro_rules! bounded_int {
+    (
+        $(#[$meta:meta])*
+        $vis:vis struct $name:ident($ty:ty) {
+            min: $min:expr,
+            max: $max:expr,
+            to_units: $to_units:expr,
+            from_units: $from_units:expr,
+            round_up: $round_up:expr $(,)?
         }
-    }
+    ) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+        $vis struct $name($ty);
 
-    pub const fn get(self) -> u32 {
-        self.0
+        impl $name {
+            pub const MIN: Self = Self($min);
+            pub const MAX: Self = Self($max);
+
+            pub const fn new(value: $ty) -> Option<Self> {
+                if value < $min || value > $max {
+                    None
+                } else {
+                    Some(Self(value))
+                }
+            }
+
+            pub const fn get(self) -> $ty {
+                self.0
+            }
+        }
+
+        impl TryFrom<$ty> for $name {
+            type Error = ValueOutOfRange;
+
+            fn try_from(value: $ty) -> Result<Self, Self::Error> {
+                Self::new(value).ok_or(ValueOutOfRange)
+            }
+        }
+
+        impl TryFrom<Duration> for $name {
+            type Error = ValueOutOfRange;
+
+            fn try_from(duration: Duration) -> Result<Self, Self::Error> {
+                let units: u64 = ($to_units)(duration);
+
+                let units = units
+                    .checked_add(u64::from(($round_up)(duration)))
+                    .ok_or(ValueOutOfRange)?;
+
+                let value = <$ty>::try_from(units)
+                    .map_err(|_| ValueOutOfRange)?;
+
+                Self::try_from(value)
+            }
+        }
+
+        impl From<$name> for Duration {
+            fn from(value: $name) -> Self {
+                ($from_units)(value.0)
+            }
+        }
+    };
+}
+
+bounded_int! {
+    /// A finite, nonzero lifetime in seconds.
+    pub struct FiniteSecondsNonZeroU32(u32) {
+        min: 1,
+        max: u32::MAX - 1,
+        to_units: |d: Duration| d.as_secs(),
+        from_units: |v: u32| Duration::from_secs(u64::from(v)),
+        round_up: |d: Duration| d.subsec_nanos() != 0,
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct FiniteSeconds32Error;
-
-impl TryFrom<u32> for FiniteSecondsNonZeroU32 {
-    type Error = FiniteSeconds32Error;
-
-    fn try_from(seconds: u32) -> Result<Self, Self::Error> {
-        Self::new(seconds).ok_or(FiniteSeconds32Error)
+bounded_int! {
+    pub struct Milliseconds32(u32) {
+        min: 1,
+        max: u32::MAX,
+        to_units: |d: Duration| d.as_millis().min(u64::MAX as u128) as u64,
+        from_units: |v: u32| Duration::from_millis(u64::from(v)),
+        round_up: |d: Duration| d.subsec_nanos() % 1_000_000 != 0,
     }
 }
 
-/// A 32-bit seconds lifetime with an infinity representation.
+
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub enum InfiniteLifetime {
-    Finite(FiniteSecondsNonZeroU32),
-    Infinite,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub enum WithdrawInfiniteLifetime {
+pub enum LifetimeU32 {
     Withdraw,
     Finite(FiniteSecondsNonZeroU32),
     Infinite,
@@ -60,11 +111,6 @@ pub enum RouterLifetime {
     NotDefaultRouter,
     Finite(NonZeroU16),
 }
-
-/// A nonzero time in milliseconds, encoded as u32.
-/// Zero is represented by Option::None.
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub struct Milliseconds32(NonZeroU32);
 
 /// PREF64 lifetime in units of 8 seconds.
 /// The encoded value must be between 0 and 8191.
@@ -79,27 +125,6 @@ pub enum RouterPreference {
     Medium,
     High,
 }
-impl RouterPreference {
-    pub(crate) const fn flag_bits(self) -> u8 {
-        match self {
-            // Prf values in bits 4:3: 11 = low, 00 = medium, 01 = high.
-            Self::Low => 0b11 << 3,
-            Self::Medium => 0b00 << 3,
-            Self::High => 0b01 << 3,
-        }
-    }
-
-    pub(crate) fn from_flag_bits(value: u8) -> Option<Self> {
-        match (value >> 3) & 0b11 {
-            0b11 => Some(Self::Low),
-            0b00 => Some(Self::Medium),
-            0b01 => Some(Self::High),
-            // 10 is reserved by RFC 4191.
-            _ => None,
-        }
-    }
-}
-
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RouterAdvertisement {
@@ -117,7 +142,7 @@ pub struct RouterAdvertisement {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RaOption {
-    SourceLinkLayerAddress(Vec<u8>),
+    SourceLinkLayerAddress(link_layer_types::LinkLayerAddress),
 
     Mtu(u32),
 
@@ -125,30 +150,29 @@ pub enum RaOption {
         prefix: Ipv6Net,
         on_link: bool,
         autonomous: bool,
-        valid_lifetime: WithdrawInfiniteLifetime,
-        preferred_lifetime: WithdrawInfiniteLifetime,
+        valid_lifetime: LifetimeU32,
+        preferred_lifetime: LifetimeU32,
     },
 
     RouteInformation {
-        prefix: Ipv6Addr,
-        prefix_length: u8,
+        prefix: Ipv6Net,
         preference: RouterPreference,
-        lifetime: WithdrawInfiniteLifetime,
+        lifetime: LifetimeU32,
     },
 
     Rdnss {
         servers: Vec<Ipv6Addr>,
-        lifetime: WithdrawInfiniteLifetime,
+        lifetime: LifetimeU32,
     },
 
     Dnssl {
         domains: Vec<String>,
-        lifetime: InfiniteLifetime,
+        lifetime: LifetimeU32,
     },
 
     Pref64 {
         prefix: Ipv6Net,
-        lifetime: ScaledLifetime,
+        lifetime: LifetimeU32,
     },
 
     Unknown {

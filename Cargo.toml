@@ -15,31 +15,40 @@ unexpected_cfgs = "deny"
 missing_debug_implementations = "warn"
 
 [workspace.dependencies]
-anyhow = "1.0.104"
-serde = { version = "1.0.229", features = ["derive", "rc", "alloc"] }
-thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["full"] }
+anyhow = "1.0"
+serde = { version = "1.0", features = ["derive", "rc", "alloc"] }
+thiserror = "2.0"
+tokio = { version = "1.54", features = ["full"] }
 
-libc = "0.2.191"
+libc = "0.2"
 
-nmrs = "3.5.7"
-
-
-ipnet = { version = "2.12.2", features = ["ser_as_str", "serde"] }
-zbus_systemd = { version = "0.26200.0", features = ["systemd1", "zbus-async-tokio", "locale1", "login1", "hostname1", "timesync1", "timedate1", "resolve1"] }
+nmrs = "3.5"
 
 
-ltrace = "0.1.3"
-tracing = { version = "0.1.44", features = ["async-await", "log"] }
-tracing-appender = "0.2.5"
-tracing-subscriber = { version = "0.3.23", features = ["time", "tracing", "tracing-serde", "serde", "local-time", "chrono", "env-filter"] }
+ipnet = { version = "2.12", features = ["ser_as_str", "serde"] }
+zbus_systemd = { version = "0.26200", features = ["systemd1", "zbus-async-tokio", "locale1", "login1", "hostname1", "timesync1", "timedate1", "resolve1"] }
 
-uom = "0.38.0"
-bytesize = { version = "2.7.0", features = ["serde"] }
 
-clap = { version = "4.6.7", features = ["derive", "env", "unicode"] }
-strum = { version = "0.28.0", features = ["derive"] }
-fs2 = "0.4.3"
+ltrace = "0.1"
+tracing = { version = "0.1", features = ["async-await", "log"] }
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["time", "tracing", "tracing-serde", "serde", "local-time", "chrono", "env-filter"] }
+
+uom = "0.38"
+bytesize = { version = "2.7", features = ["serde"] }
+
+clap = { version = "4.6", features = ["derive", "env", "unicode"] }
+strum = { version = "0.28", features = ["derive"] }
+fs2 = "0.4"
+macaddr = "1.0"
+
+ciborium = "0.2"
+futures-util = "0.3"
+humansize = "2.1"
+humantime = "2.4"
+netdev = { version = "0.46", default-features = false }
+pnet_packet = "0.35"
+socket2 = "0.6"
 
 
 # this repo
