@@ -6,7 +6,7 @@ edition = "2024"
 [dependencies]
 ciborium = { workspace = true }
 clap = { workspace = true, features = ["derive", "env", "unicode"] }
-futures-util = { workspace = true }
+futures-util.workspace = true
 humansize = { workspace = true }
 humantime = { workspace = true }
 ipnet = { workspace = true, features = ["ser_as_str", "serde"] }
@@ -17,3 +17,10 @@ tracing = { workspace = true, features = ["async-await", "log"] }
 tracing-appender = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["time", "tracing", "tracing-serde", "serde", "local-time", "chrono", "env-filter"] }
 uom = { workspace = true }
+
+ra-protocol = { workspace = true }
+socket2 = { workspace = true, features = ["all"] }
+
+anyhow.workspace = true
+thiserror.workspace = true
+nlink = { version = "0.34", features = ["namespace_watcher", "serde", "syscall_batch"] }

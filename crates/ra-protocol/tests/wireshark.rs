@@ -1,7 +1,7 @@
 //! Wireshark (tshark) as an independent oracle.
 //!
 //! Needs `tshark` on PATH (or `TSHARK=/path/to/tshark`). If it is missing the
-//! tests print a notice and pass, unless `REQUIRE_TSHARK=1`, in which case they fail.
+//! tests fail, unless `NO_REQUIRE_TSHARK=1`, in which case they print a notice and pass.
 //!
 //! Every case is: struct -> our encoder -> IPv6 packet -> one pcap -> tshark.
 //! Wireshark must (a) find nothing malformed / no warning-level expert info and
