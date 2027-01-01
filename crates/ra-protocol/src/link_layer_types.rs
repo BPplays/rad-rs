@@ -839,7 +839,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_nonzero_infiniBand_option_prefix() {
+    fn rejects_nonzero_infiniband_option_prefix() {
         let address = InfiniBandAddress::new(1, [0; 16]).unwrap();
         let mut wire = LinkLayerOption::source(LinkLayerAddress::InfiniBand(address))
             .encode()
