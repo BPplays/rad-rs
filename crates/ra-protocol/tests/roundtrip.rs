@@ -6,6 +6,8 @@ use macaddr::MacAddr6;
 use ra_protocol::link_layer_types::*;
 use ra_protocol::*;
 use std::time::Duration;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 
 fn roundtrip(case: &Case) {
     let bytes = case.ra.encode(SRC, DST).unwrap_or_else(|e| panic!("{}: encode: {e}", case.name));
@@ -25,8 +27,14 @@ fn fixed_cases_roundtrip() {
 
 #[test]
 fn random_cases_roundtrip() {
-    let mut rng = Rng::new(0xC0FFEE);
-    for i in 0..5000 {
+    let ns_since_epoch: i128 = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("System clock is before Unix epoch")
+        .as_nanos() as i128;
+
+    // let mut rng = Rng::new(0xC0FFEE);
+    let mut rng = Rng::new(ns_since_epoch as u64);
+    for i in 0..50000 {
         roundtrip(&gen_case(&mut rng, format!("random #{i}")));
     }
 }
@@ -236,8 +244,17 @@ fn rejects_malformed_packets() {
 /// Garbage in must never panic, and anything we accept must survive a round trip.
 #[test]
 fn fuzz_decode_never_panics() {
-    let mut rng = Rng::new(99);
-    for _ in 0..20_000 {
+    // let mut rng = Rng::new(99);
+
+
+    let ns_since_epoch: i128 = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("System clock is before Unix epoch")
+        .as_nanos() as i128;
+
+    let mut rng = Rng::new(ns_since_epoch as u64);
+
+    for _ in 0..70_000 {
         let case = gen_case(&mut rng, String::new());
         let mut bytes = case.ra.encode_unchecksummed().unwrap();
         for _ in 0..rng.range(1, 4) {
@@ -255,7 +272,7 @@ fn fuzz_decode_never_panics() {
             }
         }
     }
-    for _ in 0..20_000 {
+    for _ in 0..70_000 {
         let n = rng.below(80) as usize;
         let mut bytes = rng.bytes(n);
         if n >= 2 && rng.chance(80) {
