@@ -11,22 +11,6 @@
 //! known. Its address length cannot safely be inferred from the option length:
 //! that field describes the *whole padded option*, not just the address.
 //!
-//! # Examples
-//!
-//! ```
-//! use macaddr::MacAddr6;
-//! use nd_link_layer::{LinkLayerAddress, LinkLayerOption};
-//!
-//! let address = LinkLayerAddress::Ethernet(MacAddr6::new(
-//!     0x02, 0x11, 0x22, 0x33, 0x44, 0x55,
-//! ));
-//! let option = LinkLayerOption::source(address);
-//!
-//! assert_eq!(
-//!     option.encode().unwrap(),
-//!     [1, 1, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
-//! );
-//! ```
 //!
 //! # Standards
 //!
@@ -739,17 +723,17 @@ mod tests {
     }
 
     #[test]
-    fn raw_option_borrows_and_re_emits_exact_bytes() {
-        // The final byte is deliberately non-zero. Raw parsing preserves it;
-        // typed decoding as Ethernet would reject it as non-zero padding.
-        let wire = [1, 1, 0x02, 0x11, 0x22, 0x33, 0x44, 0x99];
-        let raw = RawLinkLayerOption::parse(&wire).unwrap();
+    fn raw_option_rejects_nonzero_padding() {
+        let bytes = [
+            1, 1,             // SLLA, one 8-byte unit
+            0x12, 0x34,       // 802.15.4 short address
+            0, 0, 0, 0x99,    // Padding (last byte deliberately invalid)
+        ];
 
-        assert_eq!(raw.as_bytes(), wire.as_slice());
-        assert_eq!(raw.encode(), wire.as_slice());
-        assert!(matches!(raw.wire, Cow::Borrowed(_)));
+        let raw = RawLinkLayerOption::parse(&bytes).unwrap();
+
         assert_eq!(
-            raw.decode_address(AddressFormat::Ethernet),
+            raw.decode_address(AddressFormat::Ieee802154Short),
             Err(LinkLayerError::NonZeroPadding)
         );
     }

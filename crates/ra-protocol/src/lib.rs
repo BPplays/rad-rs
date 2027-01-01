@@ -1,4 +1,4 @@
-mod link_layer_types;
+pub mod link_layer_types;
 
 
 use std::net::Ipv6Addr;
