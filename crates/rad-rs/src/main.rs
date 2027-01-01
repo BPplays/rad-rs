@@ -1,12 +1,20 @@
 use std::net::Ipv6Addr;
-use anyhow::{Ok, Result as aresult, anyhow};
+use anyhow::{Result as aresult, anyhow};
 use clap::arg;
 use socket2::{Domain, Protocol, Socket, Type};
 use std::net::SocketAddrV6;
 
 
 
-use ra_protocol::{Icmpv6Message, RaOption, RouterAdvertisement, RouterLifetime};
+use ra_protocol::{
+    Icmpv6Message,
+    RaOption,
+    RouterAdvertisement,
+
+    RouterLifetime,
+    LifetimeU32,
+    ScaledLifetime,
+};
 
 use nlink::netlink::{Connection, Route};
 
@@ -73,7 +81,7 @@ async fn send_single_ra(
     Ok(())
 }
 
-async fn send_ras(ra_package: RaPackage<'_, '_, '_>) -> aresult<()> {
+async fn send_ra_package(ra_package: RaPackage<'_, '_, '_>) -> aresult<()> {
     for src in ra_package.sources {
         for dest in ra_package.dests {
             send_single_ra(
@@ -91,13 +99,35 @@ async fn send_ras(ra_package: RaPackage<'_, '_, '_>) -> aresult<()> {
 #[tokio::main]
 async fn main() {
     let ra = RouterAdvertisement {
-        router_lifetime: RouterLifetime::from_secs(1800),
-        options: vec![RaOption::Mtu(1500)],
+        router_lifetime: RouterLifetime::from_secs(0),
+        options: vec![
+            RaOption::Mtu(1500),
+            RaOption::Dnssl {
+                domains: vec![
+                    "example.com".to_string(),
+                ],
+                lifetime: LifetimeU32::from_secs(10)
+            },
+        ],
         ..Default::default()
     };
 
-    let (src, dst) = ("fe80::1".parse().unwrap(), "ff02::1".parse().unwrap());
-    match send_ra(ra, "eth4", src, dst).await {
+    let (
+        _fe80_1,
+        mcast,
+    ) = (
+        "fe80::1".parse::<Ipv6Addr>().unwrap(),
+        "ff02::1".parse::<Ipv6Addr>().unwrap(),
+    );
+
+    let pkg = RaPackage {
+        ra: ra,
+        sources: &vec![None],
+        dests: &vec![mcast],
+        interface: "eth4"
+    };
+
+    match send_ra_package(pkg).await {
         Ok(_) => {}
         Err(e) => {
             println!("{}", e)
