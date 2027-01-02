@@ -8,6 +8,8 @@ use anyhow::{Result as aresult, anyhow};
 use rtrb::Producer;
 
 use icmp_socket3::{IcmpSocket, IcmpSocket6};
+use socket2::{Domain, Protocol, SockAddr, Socket, Type};
+use std::net::{SocketAddr, IpAddr, Ipv6Addr};
 
 use ra_protocol::{
 	Icmpv6Message,
@@ -41,18 +43,24 @@ pub fn rs_receiver(
 
 	println!("starting");
 	loop {
-		let pkt = socket6.rcv_from();
-		match pkt {
-			Ok((msg, addr)) => {
-				println!("{:#?} | {:#?}", msg, addr);
-				let rs = RouterSolicitation::decode(&msg.get_bytes(false))?;
+		let (packet, peer): (Vec<u8>, SockAddr) = match socket6.rcv_bytes_from() {
+			Ok(result) => result,
+			Err(e) => {
+				println!("packet error: {}", e);
+				continue
+			},
+		};
+
+		let source = peer.as_socket_ipv6();
+		match (packet, source) {
+			(packet, Some(source)) if packet.len() > 0 => {
+				println!("{:#?}", source);
+				let rs = RouterSolicitation::decode(&packet)?;
 				println!("{:#?}", rs);
 				println!("")
 
 			}
-			Err(error) => {
-				println!("packet error: {}", error);
-			}
+			(_, _) => {}
 		}
 	}
 }
