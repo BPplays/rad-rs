@@ -415,3 +415,121 @@ pub fn malformed_packets() -> Vec<(&'static str, Vec<u8>)> {
     v.push(("PIO with wrong length", fix(b)));
     v
 }
+
+// ===================================================== Router Solicitation
+
+/// Seed from the clock, like the other randomised tests. Tests `println!` it, so a
+/// failure (which shows captured output) can be replayed with `Rng::new(<seed>)`.
+pub fn clock_seed() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64
+}
+
+/// An RS, the decoding context for it, and the address it is sent from.
+/// (`::` is only legal without a source link-layer address option.)
+#[derive(Clone, Debug)]
+pub struct RsCase {
+    pub name: String,
+    pub rs: RouterSolicitation,
+    pub ctx: Context,
+    pub src: Ipv6Addr,
+}
+
+pub fn gen_rs_case(r: &mut Rng, name: String) -> RsCase {
+    let fmt = *r.pick(&FORMATS);
+    let options: Vec<RsOption> = (0..r.below(4))
+        .map(|_| {
+            if r.chance(60) {
+                RsOption::SourceLinkLayerAddress(ll_addr(r, fmt))
+            } else {
+                let ty = *r.pick(&[100u8, 150, 200, 254]);
+                let units = r.range(1, 3) as usize;
+                RsOption::Unknown { option_type: ty, data: r.bytes(units * 8 - 2) }
+            }
+        })
+        .collect();
+    let has_slla = options.iter().any(|o| matches!(o, RsOption::SourceLinkLayerAddress(_)));
+    let src = if !has_slla && r.chance(50) { Ipv6Addr::UNSPECIFIED } else { SRC };
+    RsCase { name, rs: RouterSolicitation { options }, ctx: Context::default().with_link_format(fmt), src }
+}
+
+pub fn fixed_rs_cases() -> Vec<RsCase> {
+    let mac = LinkLayerAddress::Ethernet(MacAddr6::new(0, 0x11, 0x22, 0x33, 0x44, 0x55));
+    let eth = Context::default().with_link_format(AddressFormat::Ethernet);
+    // A real Prefix Information body: an option type that only belongs in an RA.
+    let pio_bytes = RouterAdvertisement {
+        options: vec![RaOption::PrefixInformation {
+            prefix: net("2001:db8:1::/64"),
+            on_link: true,
+            autonomous: true,
+            valid_lifetime: life(86400),
+            preferred_lifetime: life(14400),
+        }],
+        ..Default::default()
+    }
+    .encode_unchecksummed()
+    .unwrap();
+    let mut v = vec![
+        RsCase { name: "bare, from ::".into(), rs: RouterSolicitation::default(), ctx: Context::default(), src: Ipv6Addr::UNSPECIFIED },
+        RsCase { name: "bare, from link-local".into(), rs: RouterSolicitation::default(), ctx: Context::default(), src: SRC },
+        RsCase {
+            name: "with an Ethernet source link-layer address".into(),
+            rs: RouterSolicitation { options: vec![RsOption::SourceLinkLayerAddress(mac.clone())] },
+            ctx: eth.clone(),
+            src: SRC,
+        },
+        RsCase {
+            name: "an RA-only option is preserved as Unknown".into(),
+            rs: RouterSolicitation {
+                options: vec![
+                    RsOption::SourceLinkLayerAddress(mac),
+                    RsOption::Unknown { option_type: 3, data: pio_bytes[18..32].to_vec() },
+                    RsOption::Unknown { option_type: 200, data: (0..22).collect() },
+                ],
+            },
+            ctx: eth,
+            src: SRC,
+        },
+        RsCase {
+            name: "SLLA decoded without a known link format".into(),
+            rs: RouterSolicitation {
+                options: vec![RsOption::SourceLinkLayerAddress(LinkLayerAddress::Other((1..=22).collect()))],
+            },
+            ctx: Context::default(),
+            src: SRC,
+        },
+    ];
+    let mut r = Rng::new(11);
+    for f in FORMATS {
+        v.push(RsCase {
+            name: format!("SLLA as {f:?}"),
+            rs: RouterSolicitation { options: vec![RsOption::SourceLinkLayerAddress(ll_addr(&mut r, f))] },
+            ctx: Context::default().with_link_format(f),
+            src: SRC,
+        });
+    }
+    v
+}
+
+/// Malformed solicitations (sent from `SRC` to `ALL_ROUTERS`, checksums fixed up) that
+/// Wireshark flags; we must reject them too.
+pub fn malformed_rs_packets() -> Vec<(&'static str, Vec<u8>)> {
+    use pnet_packet::icmpv6::{checksum, Icmpv6Packet};
+    let fix = |mut m: Vec<u8>| {
+        let s = checksum(&Icmpv6Packet::new(&m).unwrap(), &SRC, &ALL_ROUTERS);
+        m[2..4].copy_from_slice(&s.to_be_bytes());
+        m
+    };
+    let base = RouterSolicitation {
+        options: vec![RsOption::SourceLinkLayerAddress(LinkLayerAddress::Ethernet(MacAddr6::new(1, 2, 3, 4, 5, 6)))],
+    }
+    .encode(SRC, ALL_ROUTERS)
+    .unwrap();
+    let mut v = vec![("truncated mid-option", fix(base[..base.len() - 3].to_vec()))];
+    let mut b = base.clone();
+    b[9] = 0;
+    v.push(("zero-length option", fix(b)));
+    let mut b = base.clone();
+    b[9] = 5;
+    v.push(("option longer than packet", fix(b)));
+    v
+}

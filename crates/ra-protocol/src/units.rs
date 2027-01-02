@@ -10,7 +10,7 @@
 //! lifetime is never silently shortened, and fails if the result is out of range.
 //!
 //! # Adding a new unit type
-//! One [`bounded_int!`] invocation. It also implements [`Wire`](crate::codec::Wire),
+//! One `bounded_int!` invocation. It also implements [`Wire`](crate::codec::Wire),
 //! coding the integer in its own width and rejecting out-of-range values on decode.
 
 use std::fmt;

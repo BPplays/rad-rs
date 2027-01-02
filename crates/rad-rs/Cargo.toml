@@ -24,3 +24,12 @@ socket2 = { workspace = true, features = ["all"] }
 anyhow.workspace = true
 thiserror.workspace = true
 nlink = { version = "0.34", features = ["namespace_watcher", "serde", "syscall_batch"] }
+libc.workspace = true
+rtrb = "0.4.1"
+pnet = "0.35.0"
+# icmp-socket2 = { version = "0.6.6", features = ["tokio"] }
+
+[dependencies.icmp-socket3]
+git = "https://github.com/BPplays/icmp-socket3"
+branch = "master"
+features = ["tokio"]

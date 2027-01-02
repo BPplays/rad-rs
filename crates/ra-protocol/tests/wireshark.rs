@@ -67,8 +67,13 @@ fn tshark() -> Option<String> {
 
 fn run_tshark(exe: &str, tag: &str, icmp_msgs: &[Vec<u8>]) -> Vec<Row> {
     let frames: Vec<Vec<u8>> = icmp_msgs.iter().map(|m| ipv6_frame(SRC, DST, m)).collect();
+    run_tshark_frames(exe, tag, &frames)
+}
+
+/// Like [`run_tshark`], for complete IPv6 packets (so the source/destination can vary).
+fn run_tshark_frames(exe: &str, tag: &str, frames: &[Vec<u8>]) -> Vec<Row> {
     let path = std::env::temp_dir().join(format!("ra_wire_{}_{}.pcap", tag, std::process::id()));
-    std::fs::write(&path, pcap(&frames)).unwrap();
+    std::fs::write(&path, pcap(frames)).unwrap();
     let mut cmd = Command::new(exe);
     cmd.args(["-r", path.to_str().unwrap(), "-T", "fields"])
         .args(["-E", "separator=/t", "-E", "occurrence=a", "-E", "aggregator=;"]);
@@ -95,7 +100,7 @@ fn run_tshark(exe: &str, tag: &str, icmp_msgs: &[Vec<u8>]) -> Vec<Row> {
                 .collect()
         })
         .collect();
-    assert_eq!(rows.len(), icmp_msgs.len(), "tshark dissected a different number of packets");
+    assert_eq!(rows.len(), frames.len(), "tshark dissected a different number of packets");
     rows
 }
 
@@ -297,6 +302,97 @@ fn wireshark_flags_malformed_packets() {
         assert!(
             RouterAdvertisement::decode_verified(m, SRC, DST).is_err(),
             "our decoder accepted '{name}'"
+        );
+    }
+}
+
+// ============================================================ Router Solicitation
+
+/// Wireshark's view of an RS: type 133, the option types, and each link-layer address.
+fn check_rs_values(row: &Row, rs: &RouterSolicitation) -> Vec<String> {
+    let mut errs = vec![];
+    let mut eq = |name: &str, got: Vec<String>, want: Vec<String>| {
+        if got != want {
+            errs.push(format!("{name}: wireshark={got:?} ours={want:?}"));
+        }
+    };
+    eq("type", row["icmpv6.type"].clone(), strs([133]));
+    eq("option types", row["icmpv6.opt.type"].clone(), strs(rs.options.iter().map(RsOption::type_code)));
+    let ll: Vec<String> = rs
+        .options
+        .iter()
+        .filter_map(|o| match o {
+            RsOption::SourceLinkLayerAddress(a) => Some(slla_hex(a)),
+            _ => None,
+        })
+        .collect();
+    eq("link-layer addr", row["icmpv6.opt.linkaddr"].iter().map(|s| s.replace(':', "")).collect(), ll);
+    errs
+}
+
+#[test]
+fn wireshark_accepts_and_agrees_with_every_solicitation_we_encode() {
+    let Some(exe) = tshark() else { return };
+
+    let mut cases = fixed_rs_cases();
+    let mut rng = Rng::new(0xFACADE);
+    for i in 0..1500 {
+        cases.push(gen_rs_case(&mut rng, format!("random #{i}")));
+    }
+
+    let wire: Vec<Vec<u8>> = cases.iter().map(|c| c.rs.encode(c.src, ALL_ROUTERS).unwrap()).collect();
+    let frames: Vec<Vec<u8>> = cases.iter().zip(&wire).map(|(c, w)| ipv6_frame(c.src, ALL_ROUTERS, w)).collect();
+    let rows = run_tshark_frames(&exe, "rs_good", &frames);
+
+    let mut failures = vec![];
+    for (((case, bytes), frame), row) in cases.iter().zip(&wire).zip(&frames).zip(&rows) {
+        let (name, rs) = (&case.name, &case.rs);
+        // (a) Wireshark finds nothing wrong
+        if let Some(p) = flagged(row) {
+            failures.push(format!("{name}: wireshark flagged it: {p}\n  {rs:?}"));
+            continue;
+        }
+        // (b) Wireshark decodes the same values we encoded
+        for e in check_rs_values(row, rs) {
+            failures.push(format!("{name}: {e}\n  {rs:?}"));
+        }
+        // (c) we decode those same bytes back to the original struct, and a receiver
+        //     accepts the whole packet and reports the addresses it came with
+        match RouterSolicitation::decode_verified_with(bytes, case.src, ALL_ROUTERS, &case.ctx) {
+            Ok(back) if back == *rs => {}
+            Ok(back) => failures.push(format!("{name}: roundtrip differs\n  in:  {rs:?}\n  out: {back:?}")),
+            Err(e) => failures.push(format!("{name}: our decoder rejected our own output: {e}")),
+        }
+        match RouterSolicitation::receive_ipv6(frame, &case.ctx) {
+            Ok(r) if r.message == *rs && r.info.source == case.src && r.info.destination == ALL_ROUTERS => {}
+            other => failures.push(format!("{name}: receive_ipv6 gave {other:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{} of {} cases failed:\n{}", failures.len(), cases.len(), failures.join("\n"));
+}
+
+/// Make sure the harness can actually fail: Wireshark must flag these, and so must we.
+#[test]
+fn wireshark_flags_malformed_solicitations() {
+    let Some(exe) = tshark() else { return };
+
+    let mut bad = malformed_rs_packets();
+    let good = RouterSolicitation::default();
+    let mut wrong_sum = good.encode(SRC, ALL_ROUTERS).unwrap();
+    wrong_sum[3] ^= 0xff;
+    bad.push(("bad checksum", wrong_sum));
+
+    let frames: Vec<Vec<u8>> = bad.iter().map(|(_, m)| ipv6_frame(SRC, ALL_ROUTERS, m)).collect();
+    let rows = run_tshark_frames(&exe, "rs_bad", &frames);
+    for (((name, m), frame), row) in bad.iter().zip(&frames).zip(&rows) {
+        assert!(flagged(row).is_some(), "wireshark did NOT flag '{name}'");
+        assert!(
+            RouterSolicitation::decode_verified(m, SRC, ALL_ROUTERS).is_err(),
+            "our decoder accepted '{name}'"
+        );
+        assert!(
+            RouterSolicitation::receive_ipv6(frame, &Context::default()).is_err(),
+            "our receiver accepted '{name}'"
         );
     }
 }

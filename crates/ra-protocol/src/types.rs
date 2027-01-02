@@ -93,8 +93,38 @@ pub enum RaOption {
     },
 }
 
-impl Default for RaOption {
-    fn default() -> Self {
-        RaOption::Unknown { option_type: 0, data: Vec::new() }
+/// RFC 4861 section 4.1. Everything a solicitation carries is its options; the four
+/// reserved octets are zero on send and ignored on receipt, so there is nothing to keep.
+///
+/// A receiver (a router) mostly wants [`source_link_layer_address`](Self::source_link_layer_address),
+/// plus the addresses the packet came with (see [`PacketInfo`](crate::PacketInfo)).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RouterSolicitation {
+    pub options: Vec<RsOption>,
+}
+
+impl RouterSolicitation {
+    /// The first Source Link-Layer Address option, if any: where the host can be reached
+    /// at layer 2. Decoding it needs [`Context::link_format`](crate::Context).
+    pub fn source_link_layer_address(&self) -> Option<&LinkLayerAddress> {
+        self.options.iter().find_map(|o| match o {
+            RsOption::SourceLinkLayerAddress(a) => Some(a),
+            _ => None,
+        })
     }
+}
+
+/// Options in a Router Solicitation. Only one is defined for it; every other option
+/// type, including ones that only make sense in an advertisement, is preserved as `Unknown`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RsOption {
+    /// Decoding needs [`Context::link_format`](crate::Context) to produce a typed address.
+    SourceLinkLayerAddress(LinkLayerAddress),
+
+    /// Any option type without a variant above; `data` is everything after the
+    /// two-octet header, padding included.
+    Unknown {
+        option_type: u8,
+        data: Vec<u8>,
+    },
 }
