@@ -43,8 +43,8 @@ pub fn rs_receiver(
 	loop {
 		let pkt = socket6.rcv_from();
 		match pkt {
-			Ok((msg, _)) => {
-				println!("{:#?}", msg);
+			Ok((msg, addr)) => {
+				println!("{:#?} | {:#?}", msg, addr);
 				let rs = RouterSolicitation::decode(&msg.get_bytes(false))?;
 				println!("{:#?}", rs);
 				println!("")
