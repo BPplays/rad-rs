@@ -5,25 +5,20 @@ use crate::interface::*;
 use anyhow::{Result as aresult, anyhow};
 
 
-
-
-use std::{
-	net::Ipv6Addr,
-};
-
-use pnet::{
-	datalink::{self, Channel, DataLinkReceiver},
-	packet::{
-		ethernet::{EtherTypes, EthernetPacket},
-		ipv6::Ipv6Packet,
-		icmpv6::{Icmpv6Packet, Icmpv6Types, ndp::RouterSolicitPacket},
-		FromPacket,
-		Packet,
-	},
-};
-
 use rtrb::Producer;
+
 use icmp_socket3::{IcmpSocket, IcmpSocket6};
+
+use ra_protocol::{
+	Icmpv6Message,
+	RaOption,
+	RouterAdvertisement,
+	RouterSolicitation,
+
+	RouterLifetime,
+	LifetimeU32,
+	ScaledLifetime,
+};
 
 // Assumed to be your existing types:
 // use crate::{RsPackage, RouterSolicitation};
@@ -42,7 +37,7 @@ pub fn rs_receiver(
 	socket6.join_multicast_v6(
 		&ALL_ROUTERS,
 		interface_index,
-	);
+	)?;
 
 	println!("starting");
 	loop {
@@ -50,6 +45,10 @@ pub fn rs_receiver(
 		match pkt {
 			Ok((msg, _)) => {
 				println!("{:#?}", msg);
+				let rs = RouterSolicitation::decode(&msg.get_bytes(false))?;
+				println!("{}", rs);
+				println!("")
+
 			}
 			Err(error) => {
 				println!("packet error: {}", error);
