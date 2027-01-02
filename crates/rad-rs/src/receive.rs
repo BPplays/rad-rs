@@ -46,7 +46,7 @@ pub fn rs_receiver(
 			Ok((msg, _)) => {
 				println!("{:#?}", msg);
 				let rs = RouterSolicitation::decode(&msg.get_bytes(false))?;
-				println!("{}", rs);
+				println!("{:#?}", rs);
 				println!("")
 
 			}
