@@ -4,6 +4,8 @@ use ra_protocol::{
 	RouterSolicitation,
 };
 
+pub const ALL_ROUTERS: Ipv6Addr =
+    Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 2);
 
 pub const ICMP6_ROUTER_SOLICITATION: u8 = 133;
 

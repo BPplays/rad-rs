@@ -1,4 +1,8 @@
 use crate::types::*;
+use crate::interface::*;
+
+
+use anyhow::{Result as aresult, anyhow};
 
 
 
@@ -6,8 +10,6 @@ use crate::types::*;
 use std::{
 	net::Ipv6Addr,
 };
-
-use anyhow::{anyhow, bail, Context, Result};
 
 use pnet::{
 	datalink::{self, Channel, DataLinkReceiver},
@@ -26,23 +28,45 @@ use icmp_socket3::{IcmpSocket, IcmpSocket6};
 // Assumed to be your existing types:
 // use crate::{RsPackage, RouterSolicitation};
 
-pub fn start_rs_receiver(
+
+pub fn rs_receiver(
 	interface_name: String,
+	interface_index: u32,
 	mut producer: Producer<RsPackage>,
-) -> tokio::task::JoinHandle<Result<()>> {
-	tokio::task::spawn_blocking(move || {
+) -> aresult<()> {
+	let mut socket6 = IcmpSocket6::new()?;
+	socket6.set_allowed_types(&[ICMP6_ROUTER_SOLICITATION])?;
+	socket6.set_read_buffer_size(u16::MAX as usize);
+	socket6.bind_device(&interface_name)?;
 
-		let mut socket6 = IcmpSocket6::new()?;
-		socket6.set_allowed_types(&[ICMP6_ROUTER_SOLICITATION])?;
-		socket6.set_read_buffer_size(2048);
-		socket6.bind_device(&interface_name)?;
+	socket6.join_multicast_v6(
+		&ALL_ROUTERS,
+		interface_index,
+	);
 
-		loop {
-			let pkt = socket6.rcv_from();
-			println!("{:#?}", pkt.unwrap());
-			// match pkt.unwrap() {
-			//
-			// }
+	println!("starting");
+	loop {
+		let pkt = socket6.rcv_from();
+		match pkt {
+			Ok((msg, _)) => {
+				println!("{:#?}", msg);
+			}
+			Err(error) => {
+				println!("packet error: {}", error);
+			}
 		}
-	})
+	}
 }
+
+pub async fn start_rs_receiver(
+    interface_name: String,
+    producer: Producer<RsPackage>,
+) -> aresult<tokio::task::JoinHandle<aresult<()>>> {
+    let interface_index = ifindex_by_name(&interface_name, None).await?;
+
+    Ok(tokio::task::spawn_blocking(move || {
+        rs_receiver(interface_name, interface_index, producer)
+    }))
+}
+
+

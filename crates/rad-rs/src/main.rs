@@ -1,6 +1,10 @@
 mod types;
 use types::*;
+
 mod receive;
+
+mod interface;
+use interface::*;
 
 use std::net::Ipv6Addr;
 use anyhow::{Result as aresult, anyhow};
@@ -20,26 +24,6 @@ use ra_protocol::{
 	LifetimeU32,
 	ScaledLifetime,
 };
-
-use nlink::netlink::{Connection, Route};
-
-
-pub async fn ifindex_by_name(
-	name: &str,
-	conn: Option<&Connection<Route>>,
-) -> nlink::Result<u32> {
-	let conn = match conn {
-		Some(c) => {c}
-		None => {
-			&Connection::<Route>::new()?
-		}
-	};
-
-	conn.get_link_by_name(name)
-		.await?
-		.map(|link| link.ifindex())
-		.ok_or_else(|| nlink::Error::interface_not_found(name))
-}
 
 async fn send_single_ra(
 	ra: &RouterAdvertisement,
@@ -136,7 +120,7 @@ async fn main() -> aresult<()> {
 
 	let (producer, mut consumer) =
 		rtrb::RingBuffer::<RsPackage>::new(256);
-	let _ = receive::start_rs_receiver("wlan0".into(), producer).await??;
+	let _ = receive::start_rs_receiver("eth4".into(), producer).await?.await??;
 
 	Ok(())
 }
