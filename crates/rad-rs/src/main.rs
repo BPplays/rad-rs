@@ -120,7 +120,7 @@ async fn main() -> aresult<()> {
 
 	let (producer, mut consumer) =
 		rtrb::RingBuffer::<RsPackage>::new(256);
-	let _ = receive::start_rs_receiver("eth4".into(), producer).await?.await??;
+	let _ = receive::start_rs_receiver("wlan0".into(), producer).await?.await??;
 
 	Ok(())
 }
